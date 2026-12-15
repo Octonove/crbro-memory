@@ -25,7 +25,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Keep Apple Silicon coverage on PRs. Hosted arm64 capacity repeatedly
+        # expired before a runner could start the post-merge release checks.
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - ${{ github.event_name == 'pull_request' && 'macos-latest' || 'macos-15-intel' }}
         node: [20, 22, 24]
     steps:
       - uses: actions/checkout@v7
