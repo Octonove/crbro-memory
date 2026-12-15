@@ -10,6 +10,7 @@ import { listBackups, resolveBackupDir } from './backup.js';
 import { listStates, endpointFor } from '../daemon/endpoint.js';
 import { controlDaemon } from '../daemon/proxy.js';
 import { readPackageVersion } from '../version.js';
+import { stripBOM } from '../utils/fs.js';
 import { verifyHooks } from './hookverify.js';
 import { refreshHooks, packageHooksDir } from './hookrefresh.js';
 import { claudeDir, claudeJson, codexHome, findOnPath } from './installio.js';
@@ -29,7 +30,7 @@ async function readParsed(file: string): Promise<Parsed> {
   let text: string;
   try { text = await fs.readFile(file, 'utf8'); }
   catch (e) { return { status: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable' }; }
-  try { return { status: 'ok', value: JSON.parse(text) }; }
+  try { return { status: 'ok', value: JSON.parse(stripBOM(text)) }; }
   catch { return { status: 'invalid' }; } // No error.message: it may quote a credential.
 }
 
@@ -86,7 +87,7 @@ async function inspectVersions(root: string) {
   const states = await listStates(root);
   const daemons = await Promise.all(states.map(async state => {
     const unknown = { status: 'unknown' as DoctorStatus, running_version: null as string | null,
-      observed_via: null as 'authenticated_status' | null };
+      observed_via: null as 'authenticated_status' | null, connections: null as number | null };
     // Sólo el socket/pipe local derivado por CRBRO; nunca un destino de red de
     // una configuración arbitraria. No se publica el estado ni su token.
     if (typeof state.build !== 'string' || state.endpoint !== endpointFor(root, state.build)
@@ -95,10 +96,13 @@ async function inspectVersions(root: string) {
       const reply = await controlDaemon(root, 'status', state.build);
       if (reply?.crbro !== 'status' || reply.build !== state.build || typeof reply.brain !== 'string'
         || canonical(reply.brain) !== canonical(root) || !version(reply.version)) return unknown;
-      return { status: 'ok' as DoctorStatus, running_version: version(reply.version), observed_via: 'authenticated_status' as const };
+      const connections: number | null = Number.isSafeInteger(reply.connections) && reply.connections >= 0 ? reply.connections : null;
+      return { status: 'ok' as DoctorStatus, running_version: version(reply.version), observed_via: 'authenticated_status' as const, connections };
     } catch { return unknown; }
   }));
-  return { installed: version(readPackageVersion()), daemon_status: daemons.some(d => d.status === 'ok') ? 'ok' as const : 'unknown' as const, daemons };
+  const installed = version(readPackageVersion());
+  const mismatched_versions = [...new Set(daemons.flatMap(d => installed && d.running_version && d.running_version !== installed ? [d.running_version] : []))];
+  return { installed, mismatched_versions, daemon_status: daemons.some(d => d.status === 'ok') ? 'ok' as const : 'unknown' as const, daemons };
 }
 
 interface ClientConfig {
@@ -216,7 +220,7 @@ async function inspectConfigs(home: string, env: NodeJS.ProcessEnv, root: string
     let entries: any[] = [], uncertain = false;
     try {
       if (location.file.endsWith('.toml')) {
-        ({ entries, uncertain } = codexEntries(await fs.readFile(location.file, 'utf8')));
+        ({ entries, uncertain } = codexEntries(stripBOM(await fs.readFile(location.file, 'utf8'))));
       } else {
         const parsed = await readParsed(location.file);
         if (parsed.status !== 'ok' || !parsed.value || typeof parsed.value !== 'object') { clients.push(row); continue; }
@@ -480,6 +484,7 @@ export async function diagnose(options: DoctorOptions = {}) {
   // client not installed) is listed as not checked, never as a fault.
   const statuses: DoctorStatus[] = [brain.status, configs.status, semantic.status, backups.status, teams.status,
     hooks.status, daemon_leftovers.status, quarantine.status, triggers.status];
+  if (versions.mismatched_versions.length) statuses.push('warning');
   const status: DoctorStatus = statuses.includes('error') ? 'error' : statuses.includes('warning') ? 'warning'
     : brain.status === 'ok' ? 'ok' : 'unknown';
   return { schema_version: 1 as const, read_only: true as const, status, versions, brain, configs, semantic, backups, teams,
@@ -531,6 +536,9 @@ export function findings(report: DoctorReport): Finding[] {
   if (report.semantic.index.status === 'warning') add('warning', 'the semantic vectors do not match their metadata', 'npx crbro-memory semantic build');
   for (const s of report.teams.spaces) if (s.status === 'warning') add('warning', `team space ${s.path} is ${s.ahead} ahead / ${s.behind} behind`, 'crbro_boot syncs it');
   if (report.versions.daemon_status !== 'ok') add('unchecked', 'no daemon answered (normal when daemon mode is off or no client is open)');
+  if (report.versions.mismatched_versions.length) add('warning',
+    `running CRBRO version(s) ${report.versions.mismatched_versions.join(', ')} differ from this CLI (${report.versions.installed})`,
+    'save work, restart affected clients and verify with crbro_inspect view=status in each client');
   if (report.semantic.index.status === 'unknown') add('unchecked', 'semantic recall: no vectors yet (not installed, or never built)', 'npx crbro-memory semantic status');
   add('unchecked', 'semantic operation and backup integrity: not_probed (doctor never loads the model or unpacks a backup)');
   add('unchecked', 'whether each client runs crbro_boot on its own: unknown (doctor reads files, it does not start clients)');
@@ -557,7 +565,7 @@ export function formatDoctor(report: DoctorReport): string {
     ...block('Not checked:', 'unchecked'),
     'Details:',
     `Installed: ${show(report.versions.installed)}`,
-    `Running daemons: ${report.versions.daemons.map(d => show(d.running_version)).join(', ') || 'unknown'} (authenticated status only)`,
+    `Running daemons: ${report.versions.daemons.map(d => show(d.running_version) + (d.connections === null ? '' : ` [${d.connections} connections]`)).join(', ') || 'unknown'} (authenticated status only)`,
     `Brain: ${report.brain.path} [${report.brain.status}]`,
     `Last boot: ${show(report.brain.last_boot)} (aggregate); client autorun: unknown`,
     ...report.brain.invalid_json_paths.map(file => `Invalid JSON: ${file}`),

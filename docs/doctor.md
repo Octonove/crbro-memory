@@ -11,6 +11,10 @@ el diagnóstico. Un archivo corrupto nunca se presenta como sano ni se reemplaza
 
 ## Qué significa cada evidencia
 
+- `versions.mismatched_versions` reúne las versiones en ejecución distintas de la CLI.
+  Cuando hay diferencias, guarda tu trabajo y reinicia los clientes afectados.
+  Comprueba `crbro_inspect view=status` en cada cliente. El recuento de conexiones
+  no identifica qué aplicación usa cada proceso.
 - `versions.installed`: versión del paquete que ejecuta el comando. Las versiones
   de daemons sólo se confirman mediante el intercambio local autenticado
   `controlDaemon(..., 'status')`. Un estado en disco sin respuesta deja la versión

@@ -2,6 +2,13 @@
 
 All notable changes to CRBRO.
 
+## [2.12.2] — 2026-12-15
+
+- Closing or discarding a task by ID leaves follow-ups quoting that ID alone. Exact text wins over partial matches. Blank tasks are ignored and reopening a task removes its obsolete closed entry.
+- A second task with the same short ID receives a longer ID. Existing IDs stay valid.
+- `doctor` reports authenticated daemon versions that differ from the CLI, connection counts when available and a restart hint. UTF-8 BOMs in JSON and Codex files are accepted.
+- Updated the locked cross-spawn dependency to 7.1.2. Added install instructions for agents and a 400px logo.
+
 ## [2.12.1] — 2026-11-14
 
 ### Dependencies

@@ -1759,7 +1759,7 @@ export function createServer(shared?: Engines, options: CreateServerOptions = {}
         done_when: z.string().optional().describe('With add_pending: an observable completion condition.'),
         set_topics: z.array(z.string()).optional().describe('Replace the active topics with these neuron ids.'),
         add_pending: z.string().optional().describe('An open item, checkable later. Identical text is deduplicated; re-adding updates due and done_when.'),
-        resolve_pending: z.string().optional().describe('Close items by id ("p_ab12cd") or 8+ characters of their text; several can match. Empty resolved = no match.'),
+        resolve_pending: z.string().optional().describe('Use an id ("p_ab12cd") for one item. Full text takes priority over fragments (8+ characters, may close several). Empty resolved = no match.'),
         discard_pending: z.string().optional().describe('Drop items, same matcher, without recording them as done.'),
         clear: z.boolean().optional().describe('Empty topics, open and closed items (of the project only, when scoped), before the rest.'),
         return_context: z.boolean().optional().describe('With a write: return the whole context instead of the change and counts.'),

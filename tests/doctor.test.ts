@@ -95,6 +95,15 @@ describe('doctor is observational', () => {
     expect(await snapshot(home)).toEqual(before);
   });
 
+  it('accepts UTF-8 BOMs in the manifest and client files', async () => {
+    await put(path.join(brain, 'manifest.json'), '\uFEFF{"version":"1.0.0"}');
+    await put(path.join(home, '.claude.json'), '\uFEFF{"mcpServers":{"crbro":{"command":"node","args":["crbro.mjs"]}}}');
+    const { data } = await report();
+    expect(data.brain.status).toBe('ok');
+    expect(data.configs.clients.some((c: any) => c.registered === true)).toBe(true);
+    expect(data.versions.mismatched_versions).toEqual([]);
+  });
+
   it('reports aggregate last_boot without claiming any client auto-started', async () => {
     await manifest();
     const before = await snapshot(home);
@@ -280,7 +289,7 @@ describe('doctor is observational', () => {
           const send = (value: unknown) => socket.write(`${JSON.stringify(value)}\n`);
           if (m.crbro === 'hello') send({ crbro: 'hello', nonce: 'a'.repeat(32), proof: proof(token, 'daemon', m.nonce) });
           else if (m.crbro === 'auth' && m.proof === proof(token, 'client', 'a'.repeat(32))) send({ crbro: 'ready' });
-          else if (m.crbro === 'control' && m.op === 'status') send({ crbro: 'status', version: '2.8.0', build, brain, pid: process.pid });
+          else if (m.crbro === 'control' && m.op === 'status') send({ crbro: 'status', version: '2.8.0', build, brain, pid: process.pid, connections: 3 });
           else socket.destroy();
         }
       });
@@ -291,6 +300,9 @@ describe('doctor is observational', () => {
       const before = await snapshot(home);
       const { data, stdout } = await report();
       expect(data.versions.daemons[0]).toMatchObject({ status: 'ok', running_version: '2.8.0', observed_via: 'authenticated_status' });
+      expect(data.versions.daemons[0].connections).toBe(3);
+      expect(data.versions.mismatched_versions).toEqual(['2.8.0']);
+      expect(data.status).toBe('warning');
       expect(stdout).not.toContain(token);
       expect(stdout).not.toContain('stale-file');
       expect(messages).toEqual(['hello', 'auth', 'control']);

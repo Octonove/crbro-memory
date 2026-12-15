@@ -38,6 +38,6 @@ export function factId(text: string): string {
 /**
  * Short id for a pending task. Prefixed so it reads as an id in a list.
  */
-export function pendingId(text: string): string {
-  return `p_${contentHash(text, 6)}`;
+export function pendingId(text: string, length = 6): string {
+  return `p_${contentHash(text, length)}`;
 }

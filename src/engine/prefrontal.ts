@@ -95,12 +95,13 @@ export class Prefrontal {
       !Number.isFinite(Date.parse(updates.due)) || new Date(updates.due).toISOString().slice(0, 10) !== updates.due)) {
       throw new Error('Invalid due date; use a real YYYY-MM-DD calendar day.');
     }
+    const add = updates.add_pending?.trim();
+    const resolve = updates.resolve_pending?.trim();
+    const discard = updates.discard_pending?.trim();
     const hayCambio =
       updates.clear === true ||
       updates.set_topics !== undefined ||
-      (updates.add_pending !== undefined && updates.add_pending !== '') ||
-      (updates.resolve_pending !== undefined && updates.resolve_pending !== '') ||
-      (updates.discard_pending !== undefined && updates.discard_pending !== '');
+      add || resolve || discard;
 
     if (!hayCambio) {
       return { ...await this.getContext(updates.project), resolved: [], discarded: [], written: false };
@@ -131,13 +132,21 @@ export class Prefrontal {
       else ctx.active_topics = updates.set_topics;
     }
 
-    if (updates.add_pending) {
+    if (add) {
       // An open item is read back by crbro_boot in every session and copied
       // into compaction checkpoints: it goes through the same filter as learn.
-      const filtrado = redact(updates.add_pending.trim());
+      const filtrado = redact(add);
       redacted = filtrado.found;
       const text = filtrado.text;
-      const id = pendingId(updates.project ? `${updates.project}\n${text}` : text);
+      const key = updates.project ? `${updates.project}\n${text}` : text;
+      const known = [...tasks, ...(ctx.recently_closed || [])];
+      const same = known.find(t => t.text === text && t.project === updates.project);
+      let id = same?.id ?? pendingId(key);
+      if (!same && known.some(t => t.id === id)) {
+        id = pendingId(key, 12);
+        if (known.some(t => t.id === id)) throw new Error('Pending id collision. Rephrase the task.');
+      }
+      ctx.recently_closed = ctx.recently_closed?.filter(t => t.id !== id);
       const criterion = updates.done_when ? redact(updates.done_when) : undefined;
       redacted.push(...(criterion?.found || []));
       const existing = tasks.find(t => t.id === id);
@@ -151,20 +160,22 @@ export class Prefrontal {
       added = { ...(existing ?? tasks[tasks.length - 1]) };
     }
 
-    // Id, exact text, or a case-insensitive substring of at least 8 chars in
-    // either direction — the same predicate for resolving and discarding.
-    const matcher = (needleRaw: string) => {
-      const needle = needleRaw.trim();
+    // An id is never a text query: follow-up tasks often cite the previous id.
+    const matcher = (needle: string) => {
       const lower = needle.toLowerCase();
-      return (t: PendingTask) => (!updates.project || !t.project || t.project === updates.project) && (
-        t.id === needle ||
-        t.text === needle ||
-        (lower.length >= 8 &&
-          (t.text.toLowerCase().includes(lower) || lower.includes(t.text.toLowerCase()))));
+      const visible = (t: PendingTask) => !updates.project || !t.project || t.project === updates.project;
+      if (/^p_[\da-f]{6}(?:[\da-f]{6})?$/.test(lower) || tasks.some(t => t.id === needle))
+        return (t: PendingTask) => visible(t) && (t.id === needle || t.id === lower);
+      const exact = (t: PendingTask) => visible(t) && t.text.trim().toLowerCase() === lower;
+      if (lower.length < 8 || tasks.some(exact)) return exact;
+      return (t: PendingTask) => {
+        const text = t.text.trim().toLowerCase();
+        return visible(t) && (text.includes(lower) || (text.length >= 8 && lower.includes(text)));
+      };
     };
 
-    if (updates.resolve_pending) {
-      const hit = matcher(updates.resolve_pending);
+    if (resolve) {
+      const hit = matcher(resolve);
       resolved = tasks.filter(hit).map(t => ({ ...t, closed: now(), status: 'done' as const }));
       tasks = tasks.filter(t => !hit(t));
 
@@ -174,8 +185,8 @@ export class Prefrontal {
       }
     }
 
-    if (updates.discard_pending) {
-      const hit = matcher(updates.discard_pending);
+    if (discard) {
+      const hit = matcher(discard);
       discarded = tasks.filter(hit);
       tasks = tasks.filter(t => !hit(t));
     }
