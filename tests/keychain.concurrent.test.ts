@@ -23,7 +23,7 @@ const workers: ChildProcess[] = [];
 // Real processes exercise the current sources and real DPAPI, with fake values.
 beforeAll(async () => {
   build = await fs.mkdtemp(path.join(os.tmpdir(), 'crbro-keychain-code-'));
-  for (const file of ['engine/keychain', 'utils/lock']) {
+  for (const file of ['engine/keychain', 'utils/fs', 'utils/lock']) {
     const source = await fs.readFile(path.resolve('src', `${file}.ts`), 'utf8');
     const output = ts.transpileModule(source, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
