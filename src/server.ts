@@ -1092,7 +1092,7 @@ export function createServer(shared?: Engines, options: CreateServerOptions = {}
     'crbro_recall',
     {
       title: 'Recall',
-      description: 'Read-only search of everything saved in earlier sessions. Call it BEFORE answering anything about the user, their projects, preferences, decisions or past work: the answer is usually stored. One row per neuron: the best entry (matching_content; entry_id → crbro_inspect view=neuron entries=[id] reads it whole), confidence (weak: verify; a search match, not truth) and also_matched previews. Absent fields hold their default: temporal current_claim, verification none (present = a check the caller reported), freshness unverified, provenance local. Lines not the user\'s own carry origin, also_matched too: team:<space> with self-declared by, or miner. Rows past their shelf life move to possibly_stale as last_known with a next_step: check before answering with one. has_map: read crbro_map before touching that system.',
+      description: 'Read-only search of everything saved in earlier sessions. Call it BEFORE answering anything about the user, their projects, preferences, decisions or past work: the answer is usually stored. One row per neuron: the best entry (matching_content; entry_id → crbro_inspect view=neuron entries=[id] reads it whole), confidence (weak: verify; a search match, not truth) and also_matched previews, to open by entry_id. Rows get shorter down the list (content_truncated). Absent row fields hold their default: temporal current_claim, verification none (present = a check the caller reported), freshness unverified, provenance local. Lines not the user\'s own carry origin, also_matched too: team:<space> with self-declared by, or miner. Rows past their shelf life move to possibly_stale as last_known with a next_step: check before answering with one. has_map: read crbro_map before touching that system.',
       inputSchema: {
         query: z.string().describe('What to look for; a few distinctive terms beat a sentence.'),
         queries: z.array(z.string()).optional().describe('Other phrasings searched with query and fused: synonyms, the other language, product names. 2-4.'),
@@ -1160,7 +1160,10 @@ export function createServer(shared?: Engines, options: CreateServerOptions = {}
         // A hit carries its entry, but not without limit: one 6,000-character
         // fact must not cost more than the five results around it. Past the
         // cap the opening comes back, declared, and entry_id reads the rest.
-        const CONTENT_CAP = 1_200;
+        // The cap shrinks down the list (2.13): on 363 real answers, what a row
+        // says past character 300 was used in 12% of first rows and 4% from the
+        // fourth on.
+        const CONTENT_CAPS = [1_200, 1_200, 600, 300];
         // A pointer line (also_matched, a day log) says whether it matters in
         // its opening; the id reads it whole. Same length as an inspect index
         // preview (2.11; the search hands over up to 300).
@@ -1171,31 +1174,35 @@ export function createServer(shared?: Engines, options: CreateServerOptions = {}
         // chunk from the index, so the row stays and the neuron is named.
         const ilegibles: string[] = [];
         const sinNeurona: string[] = [];
-        const rows = await Promise.all(results.map(async r => {
+        const rows = await Promise.all(results.map(async (r, i) => {
           const mc = r.matching_content;
+          const tope = CONTENT_CAPS[Math.min(i, CONTENT_CAPS.length - 1)];
           let neuron: Neuron | null = null;
           // peek reads a corrupt file as null and records it (2.11).
           try { neuron = await cortex.peek(r.neuron_id); } catch { ilegibles.push(r.neuron_id); }
           if (!neuron) sinNeurona.push(r.neuron_id);
           const quality = entryQuality(neuron, r.entry_id, r.matched_kind, mc, r.staleness);
-          const largo = mc.length > CONTENT_CAP;
+          const largo = mc.length > tope;
           if (largo) cortados++;
           // Fields at their default are left out (S9, 2.11), as the
           // description says: temporal current_claim, verification none,
           // freshness unverified, provenance local. relevance keeps the score
           // alone: its strength was confidence again, and matched_terms and
-          // query_terms are what confidence is computed from.
-          const { relevance_score, matched_terms: _m, query_terms: _q, ...fila } = r;
+          // query_terms are what confidence is computed from. heat, domain and
+          // semantic_score rank the row and say nothing about its answer (2.13).
+          const { relevance_score, matched_terms: _m, query_terms: _q, heat: _h, domain: _d, semantic_score: _s, ...fila } = r;
           return {
             ...fila,
             ...qualityDelta(quality),
             relevance: { score: relevance_score },
             ...(r.origin ? { provenance: { origin: r.origin, ...(r.by ? { by: r.by } : {}) } } : {}),
             matched_added: dia(r.matched_added),
-            ...(largo ? { matching_content: `${mc.slice(0, CONTENT_CAP).trimEnd()}…`, content_truncated: true, content_chars: mc.length } : {}),
-            ...(r.also_matched ? { also_matched: r.also_matched.map(a => ({ ...a, added: dia(a.added), preview: cut(a.preview, PREVIEW_CAP),
-              ...qualityDelta(entryQuality(neuron, a.entry_id, a.kind, a.preview, a.stale_days === undefined ? undefined : { stale: true, age_days: a.stale_days })),
-            })) } : {}),
+            ...(largo ? { matching_content: cut(mc, tope), content_truncated: true } : {}),
+            // A pointer says what it is and whether it is current; its entry holds the rest.
+            ...(r.also_matched ? { also_matched: r.also_matched.map(({ chars: _c, ...a }) => {
+              const { temporal } = entryQuality(neuron, a.entry_id, a.kind, a.preview);
+              return { ...a, added: dia(a.added), preview: cut(a.preview, PREVIEW_CAP), ...(temporal !== 'current_claim' ? { temporal } : {}) };
+            }) } : {}),
           };
         }));
         if (sinNeurona.length) {
@@ -1288,7 +1295,8 @@ export function createServer(shared?: Engines, options: CreateServerOptions = {}
           // The diary, searched since 2.2: day logs whose summary mentions the
           // question, in a list of their own so narrative never outranks a fact.
           // sessions_total: how many days had a hit; three shown never reads as three.
-          ...(sessions.length ? { sessions_matched: sessions.map(({ matched_terms: _m, query_terms: _q, ...s }: any) => ({ ...s, date: dia(s.date), ...(typeof s.preview === 'string' ? { preview: cut(s.preview, PREVIEW_CAP) } : {}) })), sessions_total } : {}),
+          // Next to stored facts the best day is enough (2.13).
+          ...(sessions.length ? { sessions_matched: sessions.slice(0, servidos ? 1 : undefined).map(({ matched_terms: _m, query_terms: _q, ...s }: any) => ({ ...s, date: dia(s.date), ...(typeof s.preview === 'string' ? { preview: cut(s.preview, PREVIEW_CAP) } : {}) })), sessions_total } : {}),
           ...(ilegibles.length ? { unreadable_neurons: [...new Set(ilegibles)], unreadable_hint: 'These neurons could not be read from disk (corrupt file?): their rows come from the index, without quality labels. crbro_maintenance reports integrity.' } : {}),
           hint: (no_answer ? 'no_answer: nothing stored clearly matches; these rows are only the nearest, weak — treat the question as not stored unless one plainly answers it, or ask again with 2-4 phrasings in queries. ' : '') +
             (rancios.length && !actuales.length ? 'Nothing current matched; the rows that did are in possibly_stale. '
@@ -1307,7 +1315,7 @@ export function createServer(shared?: Engines, options: CreateServerOptions = {}
               + (sessions.length ? ' sessions_matched → crbro_inspect view=sessions session=<session_id>.' : ''))
             + (filtrado && servidos > 0 ? ' Filtered: entries outside since/kind were not searched.' : '')
             + (sinFecha > 0 ? ` ${sinFecha} matching entr${sinFecha === 1 ? 'y has' : 'ies have'} no date and were left out by since (crbro_maintenance backfill_dates dates the ones that state a day).` : '')
-            + (sessions_total > sessions.length ? ` ${sessions_total - sessions.length} more day${sessions_total - sessions.length === 1 ? '' : 's'} mention it: narrow the query.` : '')
+            + (!servidos && sessions_total > sessions.length ? ` ${sessions_total - sessions.length} more day${sessions_total - sessions.length === 1 ? '' : 's'} mention it: narrow the query.` : '')
             + (historical.length ? ' historical_matches cannot establish current state.' : ''),
         };
         // Recall is the one read whose size the caller sets, with limit: ten

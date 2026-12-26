@@ -187,6 +187,64 @@ describe('crbro_recall rows (2.11)', () => {
   });
 });
 
+describe('crbro_recall gets shorter down the list (2.13)', () => {
+  // Measured on 363 real answers: what a row says past its first 300 characters
+  // was used in 12 % of first rows and 4 % from the fourth on, and a day log was
+  // opened once in ninety. The ids read any entry whole.
+  // The earlier the neuron, the more it says about the question: the order is fixed.
+  const largo = (n: number) => (`Tejon ${n}: ` + 'el almacen de la madriguera guarda bellotas y castanas para el invierno. '.repeat(8 - n)
+    + 'Lo demas se anota aparte con fecha, lugar y firma de quien pasa por alli. '.repeat(12)).slice(0, 880);
+  let r: any;
+  beforeAll(async () => {
+    for (let n = 1; n <= 6; n++) {
+      for (const extra of ['', ' Segundo apunte.', ' Tercer apunte.']) {
+        await call('crbro_learn', { topic: `Tejon ${n}`, type: 'fact', content: largo(n) + extra, reference: { kind: 'file', value: 'almacen.md' } });
+      }
+    }
+    for (const day of ['2020-03-01', '2020-03-02', '2020-03-03']) {
+      await fs.writeFile(path.join(root, 'hippocampus', `session_${day}.json`), JSON.stringify({ session_id: `session_${day}`, date: day, summary: `Repaso del almacen del tejon en su madriguera, dia ${day}.`, topics_touched: [] }));
+    }
+    r = body(await call('crbro_recall', { query: 'almacen madriguera tejon', queries: ['bellotas castanas invierno'], limit: 6 }));
+  });
+
+  it('two rows whole, the third to 600 characters and the rest to 300, each saying it was shortened', () => {
+    const textos = r.results.map((x: any) => x.matching_content.length);
+    expect(textos).toHaveLength(6);
+    expect(Math.min(...textos.slice(0, 2))).toBeGreaterThan(800);
+    expect(textos[2]).toBeLessThanOrEqual(601);
+    expect(Math.max(...textos.slice(3))).toBeLessThanOrEqual(301);
+    expect(r.results.map((x: any) => !!x.content_truncated)).toEqual([false, false, true, true, true, true]);
+    expect(r.hint).toContain('content_truncated');
+  });
+
+  it('any shortened row opens whole by its id', async () => {
+    const fila = r.results[4];
+    const e = body(await call('crbro_inspect', { view: 'neuron', neuron: fila.neuron_id, entries: [fila.entry_id] })).entries[0];
+    expect(e.text.length).toBeGreaterThan(800);
+    expect(e.text.startsWith(fila.matching_content.replace(/…$/, ''))).toBe(true);
+  });
+
+  it('a pointer is an id, a date and an opening; its entry holds the rest', () => {
+    const pistas = r.results.flatMap((x: any) => x.also_matched || []);
+    expect(pistas.length).toBeGreaterThan(3);
+    for (const a of pistas) {
+      expect(Object.keys(a).sort()).toEqual(['added', 'entry_id', 'kind', 'preview']);
+    }
+  });
+
+  it('leaves out what does not help to answer', () => {
+    for (const k of ['heat', 'semantic_score', 'domain', 'content_chars']) expect(r.results[0], k).not.toHaveProperty(k);
+  });
+
+  it('one day log next to stored facts, with the total; three when nothing else matched', async () => {
+    expect(r.sessions_matched).toHaveLength(1);
+    expect(r.sessions_total).toBe(3);
+    const solo = body(await call('crbro_recall', { query: 'repaso dia' }));
+    expect(solo.results).toHaveLength(0);
+    expect(solo.sessions_matched).toHaveLength(3);
+  });
+});
+
 describe('writes confirm, they do not echo (2.11)', () => {
   it('crbro_context add_pending returns the item and the counts, not the context', async () => {
     const r = body(await call('crbro_context', { add_pending: 'Revisar el certificado de halcon', due: '2030-05-01' }));

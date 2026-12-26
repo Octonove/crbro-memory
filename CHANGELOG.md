@@ -2,6 +2,14 @@
 
 All notable changes to CRBRO.
 
+## [2.13.0] — 2026-12-27
+
+### Changed
+- `crbro_recall` answers are about a quarter shorter with the same rows: 27 % fewer characters over 40 real searches, same neurons in all of them. The first two rows keep up to 1,200 characters; the third shows 600 and the rest 300, marked `content_truncated`. `entry_id` reads any of them whole.
+- `also_matched` lines carry what is needed to decide whether to open them: `entry_id`, `kind`, `added`, `preview`, and `temporal`, `origin`, `by` or `stale_days` when they apply. Reference, verification and length are in the entry.
+- Rows no longer carry `heat`, `domain`, `semantic_score` or `content_chars`.
+- Next to stored facts, `sessions_matched` shows the best day log and `sessions_total` how many matched. With no fact it still lists three.
+
 ## [2.12.3] — 2026-12-27
 
 ### Fixed
