@@ -2,7 +2,6 @@
 // Pruning, archiving, integrity checks, repair, and consolidation
 
 import { readJSON, updateJSON, listJSONFiles, moveFile, deleteJSON, fileExists, now, today, CorruptJSONError } from '../utils/fs.js';
-import { sweepStaleLocks } from '../utils/lock.js';
 import { pruneQuarantine, quarantineDays, writeQuarantine, type QuarantineEntries } from './quarantine.js';
 import type { UnreadableNeuron } from './cortex.js';
 import { entryId } from '../sync/ops.js';
@@ -342,7 +341,7 @@ export class Maintenance {
 
     // 2c. Locks abandoned by a process that died mid-write.
     if (!dryRun) {
-      report.stale_locks_swept = await sweepStaleLocks(this.brain.paths.cortex);
+      report.stale_locks_swept = await this.brain.sweepLocks();
     }
 
     // 3. Decay and prune weak synapses, by elapsed time. The synapses of an

@@ -40,6 +40,7 @@ import {
 } from './installio.js';
 import { ensureCodexServer, pointsAtCrbro, readCodexServer, removeCodexServer, SERVER_NAME } from './codexconfig.js';
 import { installHookFile, refreshHooks, HOOK_MANIFEST, type HookCopy } from './hookrefresh.js';
+import { writeFlushedSync } from '../utils/fs.js';
 
 export type ClientId = 'claude-code' | 'claude-desktop' | 'codex' | 'cursor';
 export const ALL_CLIENTS: ClientId[] = ['claude-code', 'claude-desktop', 'codex', 'cursor'];
@@ -592,7 +593,7 @@ export function installEngine(ctx: InstallContext, steps: Step[]): EngineResult 
       mkdirSync(root, { recursive: true });
       if (previous !== version) {
         const tmp = path.join(root, `${CURRENT}.${process.pid}.tmp`);
-        writeFileSync(tmp, JSON.stringify({ version, dir: version, updated: new Date().toISOString() }, null, 2) + '\n');
+        writeFlushedSync(tmp, JSON.stringify({ version, dir: version, updated: new Date().toISOString() }, null, 2) + '\n');
         renameSync(tmp, path.join(root, CURRENT));
         step(steps, { client, status: 'done', what: `current version: ${version}${previous ? ` (was ${previous})` : ''}`, file: path.join(root, CURRENT) });
       }

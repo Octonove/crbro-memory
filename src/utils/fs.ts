@@ -1,7 +1,7 @@
 // ─── CRBRO File System Utilities ─────────────────────────────────
 // Safe JSON read/write with error handling and atomic writes
 
-import { promises as fs } from 'node:fs';
+import { promises as fs, closeSync, fsyncSync, openSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { withLock } from './lock.js';
 
@@ -50,7 +50,46 @@ export async function readJSON<T>(filePath: string): Promise<T | null> {
 }
 
 /**
- * Write JSON to file atomically (write to temp, then rename).
+ * Some network and shared folders refuse to flush. There the save goes on as
+ * safe as the folder makes it; any other failure means the bytes are not stored.
+ */
+function ignoreNoFlush(err: unknown): void {
+  if (!['EINVAL', 'ENOTSUP', 'ENOSYS', 'EPERM'].includes((err as NodeJS.ErrnoException)?.code ?? '')) throw err;
+}
+
+/** fsync for a caller that already holds the file open. See writeFlushed. */
+export function flushSync(fd: number): void {
+  try { fsyncSync(fd); } catch (err) { ignoreNoFlush(err); }
+}
+
+/**
+ * Write a file and wait until the disk has its bytes. Every "temp, then
+ * rename" needs it: the rename can reach the disk before the content, and a
+ * power cut right after a save left the file at 0 bytes (issue 8, on XFS).
+ */
+export async function writeFlushed(file: string, data: string | Uint8Array): Promise<void> {
+  const fh = await fs.open(file, 'w');
+  try {
+    await fh.writeFile(data);
+    await fh.sync().catch(ignoreNoFlush);
+  } finally {
+    await fh.close();
+  }
+}
+
+/** The same for synchronous callers. */
+export function writeFlushedSync(file: string, data: string | Uint8Array, mode?: number): void {
+  const fd = openSync(file, 'w', mode);
+  try {
+    writeFileSync(fd, data);
+    flushSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Write JSON to file atomically (write to temp, flush, then rename).
  * Creates parent directories if they don't exist.
  */
 export async function writeJSON<T>(
@@ -69,16 +108,16 @@ export async function writeJSON<T>(
   const tempPath = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   // Pretty by default: these files are meant to be read and diffed by humans.
   // The search index opts out — it reaches tens of MB and nobody reads it.
-  const content = options?.pretty === false
-    ? JSON.stringify(data)
-    : JSON.stringify(data, null, 2);
+  // Compact files are all rebuilt from the others, so they skip the flush too.
+  const derived = options?.pretty === false;
+  const content = derived ? JSON.stringify(data) : JSON.stringify(data, null, 2);
 
-  await fs.writeFile(tempPath, content, 'utf-8');
   try {
+    await (derived ? fs.writeFile(tempPath, content, 'utf-8') : writeFlushed(tempPath, content));
     await fs.rename(tempPath, filePath);
   } catch (err) {
-    // Windows can refuse the rename while another process holds the target
-    // open. Leaving the temp file behind would litter the brain forever.
+    // A full disk, or Windows refusing the rename while another process holds
+    // the target open. Leaving the temp file behind would litter the brain.
     await fs.unlink(tempPath).catch(() => {});
     throw err;
   }

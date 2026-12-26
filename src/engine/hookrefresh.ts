@@ -19,9 +19,10 @@
 // install command. Never creates a folder, never adds a hook to a client's
 // settings: it only keeps current what is already there.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'fs';
 import path from 'path';
 import { backupFile, claudeDir, codexHome, lfSha } from './installio.js';
+import { writeFlushedSync } from '../utils/fs.js';
 
 export const HOOK_MANIFEST = 'crbro-hooks.manifest.json';
 export const SHIPPED_HASHES = 'crbro-hooks.shipped.json';
@@ -83,7 +84,7 @@ export function readManifest(dir: string): HookManifest | null {
 function writeManifest(dir: string, m: HookManifest): void {
   const file = path.join(dir, HOOK_MANIFEST);
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(m, null, 2) + '\n', 'utf8');
+  writeFlushedSync(tmp, JSON.stringify(m, null, 2) + '\n');
   renameSync(tmp, file);
 }
 
@@ -148,7 +149,7 @@ export function installHookFile(pkgHooks: string, name: string, targetDir: strin
   if (!same) {
     const tmp = `${target}.${process.pid}.tmp`;
     try {
-      writeFileSync(tmp, src);
+      writeFlushedSync(tmp, src);
       renameSync(tmp, target);
     } catch (e) {
       rmSync(tmp, { force: true });
@@ -233,7 +234,7 @@ export function refreshHooks(opts: RefreshOptions): HookCopy[] {
         try {
           // Checked once more right before: an edit made since the read is not overwritten.
           if (lfSha(readFileSync(target)) !== mineSha) throw new Error('changed while being refreshed');
-          writeFileSync(tmp, pkg);
+          writeFlushedSync(tmp, pkg);
           renameSync(tmp, target);
           row.refreshed = true;
           next.files[name] = { sha256: pkgSha, version };

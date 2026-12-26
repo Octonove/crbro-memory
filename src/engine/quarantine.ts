@@ -20,7 +20,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { maybeSeal, unseal } from './atrest.js';
-import { stripBOM, now } from '../utils/fs.js';
+import { stripBOM, now, writeFlushed } from '../utils/fs.js';
 import type { Neuron, Fact, Decision, EntryRetirement, Verification } from '../types/index.js';
 
 export const DEFAULT_QUARANTINE_DAYS = 180;
@@ -96,8 +96,8 @@ export async function writeQuarantine(dir: string, id: string, data: unknown, ki
   const name = `${id}.${stampNow()}${kind === 'entries' ? '.entries' : ''}.json${sealed ? '.enc' : ''}`;
   const target = path.join(dir, name);
   const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-  await fs.writeFile(tmp, bytes);
   try {
+    await writeFlushed(tmp, bytes);
     await fs.rename(tmp, target);
   } catch (err) {
     await fs.unlink(tmp).catch(() => {});

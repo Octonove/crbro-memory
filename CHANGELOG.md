@@ -2,6 +2,13 @@
 
 All notable changes to CRBRO.
 
+## [2.12.3] — 2026-12-26
+
+### Fixed
+- A power cut or a system crash right after a save could leave a project's file at 0 bytes (seen on XFS): the new content was renamed over the old file before the disk had it. Every file CRBRO cannot rebuild is now flushed before the rename: neurons, session logs, open items, synapses, the quarantine copies, the key store on Windows, and the hooks and client settings `install` writes. The search index and the other files rebuilt from those are not. A save goes from about 7 to 8.4 ms on the reference machine. (#8, reported by @Soum-Code)
+- `crbro_consolidate` is safe to repeat: a summary already in the day's log is not written again. (#7, reported by @Soum-Code)
+- A `.lock.guard` left by a crash is cleared at boot, and by maintenance in every folder that takes locks. Only the ones in `cortex/` were cleared, by maintenance: one left on the day's log or on the open items made every later save of that file time out until it was deleted by hand. The age limit stays at ten minutes. (#7)
+
 ## [2.12.2] — 2026-12-15
 
 - Closing or discarding a task by ID leaves follow-ups quoting that ID alone. Exact text wins over partial matches. Blank tasks are ignored and reopening a task removes its obsolete closed entry.

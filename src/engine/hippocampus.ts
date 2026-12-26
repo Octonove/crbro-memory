@@ -48,8 +48,10 @@ export class Hippocampus {
     const saved = await updateJSON<SessionLog>(this.brain.paths.session(id), existing => {
 
     if (existing) {
-      // Append to existing session
-      existing.summary += `\n---\n${data.summary}`;
+      // Append to existing session, once: a client that lost the reply sends
+      // the same consolidate again (issue 7).
+      const sep = '\n---\n';
+      if (!`${sep}${existing.summary}${sep}`.includes(`${sep}${data.summary}${sep}`)) existing.summary += sep + data.summary;
       existing.topics_touched = [...new Set([...existing.topics_touched, ...data.topics_touched])];
       existing.key_facts_added += data.key_facts_added || 0;
       existing.decisions_made += data.decisions_made || 0;

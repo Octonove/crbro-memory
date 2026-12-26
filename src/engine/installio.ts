@@ -21,9 +21,9 @@
 import { createHash } from 'crypto';
 import {
   copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
-  writeFileSync,
 } from 'fs';
 import path from 'path';
+import { writeFlushedSync } from '../utils/fs.js';
 
 export function sha256(buf: Buffer | string): string {
   return createHash('sha256').update(buf).digest('hex');
@@ -219,7 +219,7 @@ export function writeGuarded(file: string, text: string, opts: WriteOptions = {}
   const backup = opts.backup === false ? null : backupFile(target, opts.now);
   const tmp = `${target}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, text, mode === undefined ? 'utf8' : { encoding: 'utf8', mode });
+    writeFlushedSync(tmp, text, mode);
     if (opts.expectHash !== undefined && fingerprint(target) !== opts.expectHash) throw changedError(file);
     renameSync(tmp, target);
   } catch (e) {

@@ -41,6 +41,7 @@ import {
   existsSync, mkdirSync, openSync, closeSync, readFileSync, writeFileSync, renameSync, unlinkSync,
   readdirSync, statSync,
 } from 'node:fs';
+import { flushSync } from '../utils/fs.js';
 import { withLock, withLockSync } from '../utils/lock.js';
 
 /** Namespace under which every CRBRO secret is filed in the OS store. */
@@ -496,6 +497,7 @@ function atomicWrite(target: string, content: string): void {
     fd = openSync(tmp, 'wx', 0o600);
     created = true;
     writeFileSync(fd, content, { encoding: 'ascii' });
+    flushSync(fd);
     closeSync(fd);
     fd = undefined;
     renameSync(tmp, target);

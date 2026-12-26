@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { readJSON, writeJSON, fileExists, listJSONFiles, now } from '../utils/fs.js';
+import { sweepStaleLocks } from '../utils/lock.js';
 import type { Manifest, BootResult, ActiveContext, HotTopics, Neuron, ProtocolDirective } from '../types/index.js';
 
 /** The earlier of two ISO stamps (absent or unparseable loses). */
@@ -229,6 +230,16 @@ export class Brain {
   }
 
   /**
+   * Clear the locks and guards a crash left, in every folder where CRBRO takes
+   * one. The ages and owner checks are sweepStaleLocks'. Returns how many went.
+   */
+  async sweepLocks(): Promise<number> {
+    const { root, cortex, synapses, hippocampus, prefrontal } = this.paths;
+    const swept = await Promise.all([root, cortex, synapses, hippocampus, prefrontal].map(dir => sweepStaleLocks(dir)));
+    return swept.reduce((sum, n) => sum + n, 0);
+  }
+
+  /**
    * Boot sequence — load manifest, verify integrity, return brain state.
    * If brain doesn't exist, initialize it first.
    */
@@ -250,6 +261,10 @@ export class Brain {
         message: `CRBRO brain initialized at ${this.paths.root}. Ready for first session.`,
       };
     }
+
+    // Before anything waits for a lock: a guard left by a crash is never
+    // stolen, so every save that needed it timed out until maintenance ran.
+    await this.sweepLocks();
 
     // Load manifest
     const enCache = this.manifest?.staleness_since;
