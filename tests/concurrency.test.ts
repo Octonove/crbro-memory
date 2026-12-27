@@ -6,6 +6,7 @@
 // error from either side. There was not a single concurrency test.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -86,7 +87,9 @@ describe('concurrent writes do not clobber each other', () => {
   it('breaks a lock abandoned by a dead process', async () => {
     const p = path.join(brain.paths.cortex, 'huerfano.json');
     const lock = `${p}.lock`;
-    await fs.writeFile(lock, '9999 abandonado', 'utf-8');
+    // The PID of a process that has ended: a made-up one can belong to a live process.
+    const { pid } = spawnSync(process.execPath, ['-e', ''], { windowsHide: true });
+    await fs.writeFile(lock, `${pid} abandonado`, 'utf-8');
     // Backdate it beyond the staleness window.
     const viejo = new Date(Date.now() - 60_000);
     await fs.utimes(lock, viejo, viejo);
