@@ -7,7 +7,7 @@
 // release, and a .daemon folder full of descriptors nobody would ever clean.
 // Each test below pins one of those down.
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -477,18 +477,26 @@ describe('one release, one daemon', () => {
 
 describe('.daemon is cleaned of what dead daemons left', () => {
   it('a descriptor nobody answers for goes — even when its pid is alive (Windows reuses them); a live daemon and fresh files stay', async () => {
+    const dir = daemonDir(root);
+    const longAgo = new Date(Date.now() - 3_600_000);
+    // A daemon sweeps the folder by itself when it starts. Seeing it take this file means that sweep is over,
+    // so it cannot get to the files below before the one under test.
+    const first = `${'0'.repeat(16)}.json.4141.tmp`;
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, first), '{"token":"w"}');
+    await fs.utimes(path.join(dir, first), longAgo, longAgo);
     const live = newBuild();
-    const daemon = await startDaemon({ build: live, idleMinutes: 0, log: () => undefined });
+    const daemonLog: string[] = [];
+    const daemon = await startDaemon({ build: live, idleMinutes: 0, log: l => daemonLog.push(l) });
+    await vi.waitFor(() => expect(daemonLog.join('\n')).toContain(first), { timeout: 10_000 });
     const dead = newBuild();
     // Its pid is this very process: alive, and not a daemon of that build. The old check called it alive.
     const ghost: DaemonState = { protocol: DAEMON_PROTOCOL, pid: process.pid, version: 'x', build: dead, endpoint: endpointFor(root, dead), token: newToken(), started: '2026-09-30T00:00:00Z', brain: root };
     await writeState(root, ghost);
-    const dir = daemonDir(root);
     const oldTmp = path.join(dir, `${path.basename(stateFile(root, dead))}.4242.tmp`);
     const freshTmp = path.join(dir, `${path.basename(stateFile(root, dead))}.4343.tmp`);
     await fs.writeFile(oldTmp, '{"token":"x"}');
     await fs.writeFile(freshTmp, '{"token":"y"}');
-    const longAgo = new Date(Date.now() - 3_600_000);
     await fs.utimes(oldTmp, longAgo, longAgo);
 
     expect(await verifyDaemon(ghost)).toBe('refused');
